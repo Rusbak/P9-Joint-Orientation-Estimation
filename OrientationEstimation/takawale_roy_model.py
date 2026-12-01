@@ -166,7 +166,6 @@ def run_epoch(
     num_samples = 0
 
     for features, targets in dataloader:
-
         features = features.to(device, non_blocking=True)
         targets = targets.to(device, non_blocking=True)
 
@@ -210,7 +209,6 @@ start_time = time.perf_counter()
 print("\nStarted training")
 
 for epoch in range(EPOCHS):
-
     train_loss = run_epoch(
         model,
         train_loader,
@@ -278,8 +276,11 @@ def test_model(
 ):
     model.eval()
 
-    listener_errors = []
-    talker_errors = []
+    listener_true = []
+    listener_pred = []
+    
+    talker_true = []
+    talker_pred = []
 
     with torch.no_grad():
         for features, targets in dataloader:
@@ -295,49 +296,71 @@ def test_model(
 
             predictions = model(features)
 
-            # Convert predictions to angles
-            listener_pred = torch.atan2(
+            # Predicted angles
+            listener_angles = torch.atan2(
                 predictions[:, 0],
                 predictions[:, 1]
             )
 
-            talker_pred = torch.atan2(
+            talker_angles = torch.atan2(
                 predictions[:, 2],
                 predictions[:, 3]
             )
 
-            # Convert targets to angles
-            listener_true = torch.atan2(
+            # Ground-truth angles
+            listener_angles_true = torch.atan2(
                 targets[:, 0],
                 targets[:, 1]
             )
 
-            talker_true = torch.atan2(
+            talker_angles_true = torch.atan2(
                 targets[:, 2],
                 targets[:, 3]
             )
 
-            # Circular angular errors
-            listener_error = torch.atan2(
-                torch.sin(listener_pred - listener_true),
-                torch.cos(listener_pred - listener_true)
-            ).abs()
+            listener_true.extend(listener_angles_true.cpu().numpy())
+            listener_pred.extend(listener_angles.cpu().numpy())
 
-            talker_error = torch.atan2(
-                torch.sin(talker_pred - talker_true),
-                torch.cos(talker_pred - talker_true)
-            ).abs()
+            talker_true.extend(talker_angles_true.cpu().numpy())
+            talker_pred.extend(talker_angles.cpu().numpy())
 
-            listener_errors.extend(listener_error.cpu().numpy())
-            talker_errors.extend(talker_error.cpu().numpy())
+    # Convert to numpy arrays
+    listener_true = np.array(listener_true)
+    listener_pred = np.array(listener_pred)
 
-    listener_mae = np.mean(listener_errors)
-    talker_mae = np.mean(talker_errors)
+    talker_true = np.array(talker_true)
+    talker_pred = np.array(talker_pred)
 
-    print(f"Listener MAE: {np.degrees(listener_mae):.3f} degrees")
-    print(f"Talker MAE:   {np.degrees(talker_mae):.3f} degrees")
+    # Calculate circular angular errors
+    listener_error = np.arctan2(
+        np.sin(listener_pred - listener_true),
+        np.cos(listener_pred - listener_true)
+    )
 
-    return listener_mae, talker_mae
+    talker_error = np.arctan2(
+        np.sin(talker_pred - talker_true),
+        np.cos(talker_pred - talker_true)
+    )
+
+    listener_abs_error = np.abs(np.rad2deg(listener_error))
+    talker_abs_error = np.abs(np.rad2deg(talker_error))
+
+    # Calculate MAE
+    listener_mae = np.mean(listener_abs_error)
+    talker_mae = np.mean(talker_abs_error)
+
+    print(f"Listener MAE: {listener_mae:.3f} degrees")
+    print(f"Talker MAE:   {talker_mae:.3f} degrees")
+
+    return (
+        listener_true,
+        listener_pred,
+        listener_abs_error,
+        talker_true,
+        talker_pred,
+        talker_abs_error
+    )
+
 
 # load the best checkpoint
 if save_checkpoints:
@@ -355,13 +378,21 @@ else:
 
 print('Loaded Best Model!')
 
-listener_mae, talker_mae = test_model(
+(
+    listener_true,
+    listener_pred,
+    listener_abs_error,
+    talker_true,
+    talker_pred,
+    talker_abs_error
+) = test_model(
     model,
     test_loader,
     device,
     feature_mean,
     feature_std
 )
+
 
 ''' error for both the listener and the talker
 print("\nTest results")
@@ -387,18 +418,177 @@ print(
 # Plots
 # --------------------------------------------------
 
-# we might need other plots, since many prediction gives many dots
-# also we are predicting both listener and talker orientation now
+def save_plots(
+    train_losses,
+    val_losses,
+    listener_true,
+    listener_pred,
+    listener_abs_error,
+    talker_true,
+    talker_pred,
+    talker_abs_error,
+    scenario_folder,
+    save_plots=True
+):
 
-plt.figure()
-plt.plot(loss_history['train_loss'], label="Train")
-plt.plot(loss_history["val_loss"], label="Validation")
-plt.xlabel("Epoch")
-plt.ylabel("MSE loss")
-plt.title("Loss graph")
-plt.legend()
-plt.grid()
-plt.tight_layout()
-if save_plots:
-    plt.savefig(fr'{scenario_folder}\loss_graph.png')
+    # Convert angles to degrees
+    listener_true_deg = np.rad2deg(listener_true)
+    listener_pred_deg = np.rad2deg(listener_pred)
 
+    talker_true_deg = np.rad2deg(talker_true)
+    talker_pred_deg = np.rad2deg(talker_pred)
+
+    # 1. Training and validation loss
+    plt.figure()
+
+    plt.plot(train_losses, label="Train")
+    plt.plot(val_losses, label="Validation")
+
+    plt.xlabel("Epoch")
+    plt.ylabel("MSE loss")
+    plt.title("Loss graph")
+
+    plt.legend()
+    plt.grid()
+    plt.tight_layout()
+
+    if save_plots:
+        plt.savefig(
+            f"{scenario_folder}/loss_graph.png"
+        )
+
+    # 2. Listener orientation predictions
+    plt.figure()
+
+    plt.scatter(
+        listener_true_deg,
+        listener_pred_deg,
+        alpha=0.5
+    )
+
+    limits = [-180, 180]
+
+    plt.plot(limits, limits, "r--")
+    plt.xlim(limits)
+    plt.ylim(limits)
+
+    plt.xlabel("True listener orientation (degrees)")
+    plt.ylabel("Predicted listener orientation (degrees)")
+    plt.title("Listener orientation estimation (Takawale and Roy)")
+
+    plt.grid()
+    plt.tight_layout()
+
+    if save_plots:
+        plt.savefig(
+            f"{scenario_folder}/listener_angular_prediction_error.png"
+        )
+
+    # 3. Talker orientation predictions
+    plt.figure()
+
+    plt.scatter(
+        talker_true_deg,
+        talker_pred_deg,
+        alpha=0.5
+    )
+
+    limits = [-180, 180]
+
+    plt.plot(limits, limits, "r--")
+    plt.xlim(limits)
+    plt.ylim(limits)
+
+    plt.xlabel("True talker orientation (degrees)")
+    plt.ylabel("Predicted talker orientation (degrees)")
+    plt.title("Talker orientation estimation (Takawale and Roy)")
+
+    plt.grid()
+    plt.tight_layout()
+
+    if save_plots:
+        plt.savefig(
+            f"{scenario_folder}/talker_angular_prediction_error.png"
+        )
+
+    # 4. Listener angular error distribution
+    plt.figure()
+
+    plt.hist(listener_abs_error, bins=36)
+
+    plt.xlabel("Absolute angular error (degrees)")
+    plt.ylabel("Number of examples")
+    plt.title("Listener angular error distribution")
+
+    plt.grid()
+    plt.tight_layout()
+
+    if save_plots:
+        plt.savefig(
+            f"{scenario_folder}/listener_abs_angular_error.png"
+        )
+
+    # 5. Talker angular error distribution
+    plt.figure()
+
+    plt.hist(talker_abs_error, bins=36)
+
+    plt.xlabel("Absolute angular error (degrees)")
+    plt.ylabel("Number of examples")
+    plt.title("Talker angular error distribution")
+
+    plt.grid()
+    plt.tight_layout()
+
+    if save_plots:
+        plt.savefig(
+            f"{scenario_folder}/talker_abs_angular_error.png"
+        )
+
+    # 6. Combined angular error distribution
+    plt.figure()
+
+    plt.hist(
+        listener_abs_error,
+        bins=36,
+        alpha=0.5,
+        label="Listener"
+    )
+
+    plt.hist(
+        talker_abs_error,
+        bins=36,
+        alpha=0.5,
+        label="Talker"
+    )
+
+    plt.xlabel("Absolute angular error (degrees)")
+    plt.ylabel("Number of examples")
+    plt.title("Listener vs. talker angular error")
+
+    plt.legend()
+    plt.grid()
+    plt.tight_layout()
+
+    if save_plots:
+        plt.savefig(
+            f"{scenario_folder}/combined_abs_angular_error.png"
+        )
+
+    plt.show()
+
+save_plots(
+    train_losses=loss_history["train_loss"],
+    val_losses=loss_history["val_loss"],
+
+    listener_true=listener_true,
+    listener_pred=listener_pred,
+    listener_abs_error=listener_abs_error,
+
+    talker_true=talker_true,
+    talker_pred=talker_pred,
+    talker_abs_error=talker_abs_error,
+
+    scenario_folder=scenario_folder,
+    save_plots=save_plots
+)
