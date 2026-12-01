@@ -407,9 +407,9 @@ def compute_features(signals, fs, feature_list, frequency_bands, eps = 1e-12):
 
     signals = np.asarray(signals)
 
-    if signals.ndim != 3 or signals.shape[2] != 2:
+    if signals.ndim != 3 or signals.shape[1] != 2:
         raise ValueError(
-            "Expected signals with shape (num_recordings, num_samples, 2)."
+            "Expected signals with shape (num_recordings, 2, num_samples)."
         )
 
     all_features = []
@@ -420,7 +420,7 @@ def compute_features(signals, fs, feature_list, frequency_bands, eps = 1e-12):
 
         for ear_idx in range(2):
 
-            ear_signal = signal[:, ear_idx]
+            ear_signal = signal[ear_idx, :]
             computed_features = []
             log_mel = None
 

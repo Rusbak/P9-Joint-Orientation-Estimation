@@ -56,7 +56,7 @@ class TwoDimensionalCNN(nn.Module):
 
         self.features = nn.Sequential(
             # Block 1
-            nn.Conv2d(1, 32, kernel_size=3, padding=1),
+            nn.Conv2d(2, 32, kernel_size=3, padding=1),
             nn.BatchNorm2d(32),
             nn.ReLU(),
             nn.MaxPool2d(kernel_size=2),
@@ -161,6 +161,9 @@ class FusionModel(nn.Module):
         )
 
         # -=- MLP branch -=- #
+        # (batch, 2, num_features) -> (batch, 2 * num_features)
+        computed_features = computed_features.flatten(start_dim=1)
+        
         mlp_embedding = self.mlp.network(
             computed_features
         )
