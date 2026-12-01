@@ -6,7 +6,7 @@ pathlib
 
 scipy
 torch
-torchaudio
+librosa
 
 h5py
 pyvoicebox
