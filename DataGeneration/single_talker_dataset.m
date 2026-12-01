@@ -200,7 +200,7 @@ end
 
 rng(cfg.randomSeed);
 
-numChirps = 4;
+numChirps = 20;
 
 fs = cfg.fs;
 numTimeSamples = round(cfg.signalDuration * fs);
@@ -259,15 +259,14 @@ end
 %% 5. Allocate arrays
 
 talkerN = numel(angleDegs);
-listenerN = numel(listenerAngleDegs);
 
 numIrSamples = size(impulseResponses, 2);
 numHrirSamples = size(listenerHrir, 1);
 numOutputSamples = numTimeSamples + numIrSamples + numHrirSamples - 2;
 
-numSamples = talkerN * listenerN * numChirps;
+numSamples = talkerN * numChirps; 
 
-signals = zeros(numOutputSamples, 2, numSamples, cfg.signalDataType); % receivers for this dataset are not ears
+signals = zeros(numOutputSamples, 2, numSamples, cfg.signalDataType);
 
 orientationDeg = zeros(numSamples, 1, 'single');
 orientationRad = zeros(numSamples, 1, 'single');
@@ -291,51 +290,49 @@ end
 
 sampleIdx = 0;
 
+% listener facing talker
+listenerAngleIdx = listenerMeasurementIdx(1);
+hrirLeft = double(listenerHrir(:, 1, listenerAngleIdx));
+hrirRight = double(listenerHrir(:, 2, listenerAngleIdx));
+
 for chirpIdx = 1:numChirps
     sourceSignal = sourceSignals(:, chirpIdx);
 
-    for j = 1:listenerN
-        listenerM = listenerMeasurementIdx(j);
+    for k = 1:talkerN
+        sampleIdx = sampleIdx + 1;
 
-        hrirLeft = double(listenerHrir(:, 1, listenerM));
-        hrirRight = double(listenerHrir(:, 2, listenerM));
+        m = measurementIdx(k);
 
-        for k = 1:talkerN
-            sampleIdx = sampleIdx + 1;
-    
-            m = measurementIdx(k);
-    
-            ir = double(impulseResponses(m,:));
-    
-            % Apply the measured talker VDP.
-            emittedSignal = conv(sourceSignal, ir, 'full');
+        ir = double(impulseResponses(m,:));
 
-            % Receive signal by HRTF
-            receivedLeft = conv(emittedSignal, hrirLeft, 'full');
-            receivedRight = conv(emittedSignal, hrirRight, 'full');
-    
-            signals(:, 1, sampleIdx) = ...
-                cast(receivedLeft, cfg.signalDataType);
-            signals(:, 2, sampleIdx) = ...
-                cast(receivedRight, cfg.signalDataType);
-    
-            % Regression labels.
-            orientationDeg(sampleIdx) = single(angleDegs(k));
-            orientationRad(sampleIdx) = single(deg2rad(angleDegs(k)));
-    
-            % Classification labels.
-            bin = floor((k - 1) * cfg.numClasses / talkerN);
-            bin = min(max(bin, 0), cfg.numClasses - 1);
-    
-            classIndex(sampleIdx) = uint16(bin);
-    
-            classCenterDeg(sampleIdx) = ...
-                single((bin + 0.5) * 360 / cfg.numClasses);
-    
-            % Metadata. meh
-            chirpLabels(sampleIdx) = uint16(chirpIdx);
-            measurementLabels(sampleIdx) = uint16(m);
-        end
+        % Apply the measured talker VDP.
+        emittedSignal = conv(sourceSignal, ir, 'full');
+
+        % Receive signal by HRTF
+        receivedLeft = conv(emittedSignal, hrirLeft, 'full');
+        receivedRight = conv(emittedSignal, hrirRight, 'full');
+
+        signals(:, 1, sampleIdx) = ...
+            cast(receivedLeft, cfg.signalDataType);
+        signals(:, 2, sampleIdx) = ...
+            cast(receivedRight, cfg.signalDataType);
+
+        % Regression labels.
+        orientationDeg(sampleIdx) = single(angleDegs(k));
+        orientationRad(sampleIdx) = single(deg2rad(angleDegs(k)));
+
+        % Classification labels.
+        bin = floor((k - 1) * cfg.numClasses / talkerN);
+        bin = min(max(bin, 0), cfg.numClasses - 1);
+
+        classIndex(sampleIdx) = uint16(bin);
+
+        classCenterDeg(sampleIdx) = ...
+            single((bin + 0.5) * 360 / cfg.numClasses);
+
+        % Metadata. meh
+        chirpLabels(sampleIdx) = uint16(chirpIdx);
+        measurementLabels(sampleIdx) = uint16(m);
     end
 end
 

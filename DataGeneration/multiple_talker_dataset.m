@@ -57,7 +57,7 @@ talkerFiles = talkerFiles(idx);
 talkerNames = upper({talkerFiles.name});
 validTalkers = ...
     ~contains(talkerNames, 'SPARSE') & ...
-    contains(talkerNames, 'DIRECTIVITYSENTENCE_1'); % this picks 5 talkers: 1, 10, 11, 12, 13
+    contains(talkerNames, 'UPSAMPLED'); 
 
 % store full paths
 cfg.talkerFiles = fullfile(...
@@ -240,7 +240,7 @@ end
 
 rng(cfg.randomSeed);
 
-source.numChirps = 2;
+source.numChirps = 20;
 
 source.fs = cfg.fs;
 source.numTimeSamples = round(cfg.signalDuration * source.fs);
@@ -301,13 +301,12 @@ end
 porschmann.numAngles = numel(talkers(1).angleDegs);
 porschmann.numIrSamples = size(talkers(1).impulseResponses, 2);
 
-listenerN = numel(listenerAngleDegs);
 numHrirSamples = size(listenerHrir, 1);
 
 numOutputSamples = source.numTimeSamples + porschmann.numIrSamples + numHrirSamples - 2;
-numSamples = porschmann.numAngles * numel(talkers) * listenerN * source.numChirps;
+numSamples = porschmann.numAngles * numel(talkers) * source.numChirps;
 
-signals = zeros(numOutputSamples, 2, numSamples, cfg.signalDataType); % receivers for this dataset are not ears
+signals = zeros(numOutputSamples, 2, numSamples, cfg.signalDataType);
 
 talkerNames = strings(numSamples, 1);
 talkerOrigins = strings(numSamples, 1);
@@ -335,6 +334,11 @@ end
 
 sampleIdx = 0;
 
+% listener facing talker
+listenerAngleIdx = listenerMeasurementIdx(1);
+hrirLeft = double(listenerHrir(:, 1, listenerAngleIdx));
+hrirRight = double(listenerHrir(:, 2, listenerAngleIdx));
+
 for talkerIdx = 1:numTalkers
     talker = talkers(talkerIdx);
     talkerName = talker.name;
@@ -349,51 +353,44 @@ for talkerIdx = 1:numTalkers
 
         ir = double(talker.impulseResponses(measurementIdx,:));
 
-        for j = 1:listenerN
-            listenerM = listenerMeasurementIdx(j);
-    
-            hrirLeft = double(listenerHrir(:, 1, listenerM));
-            hrirRight = double(listenerHrir(:, 2, listenerM));
+        for chirpIdx = 1:source.numChirps % should be easier to substitute for spoken word dataset later
+            sampleIdx = sampleIdx + 1;
+            
+            sourceSignal = source.sourceSignals(:, chirpIdx);
 
-            for chirpIdx = 1:source.numChirps % should be easier to substitute for spoken word dataset later
-                sampleIdx = sampleIdx + 1;
-                
-                sourceSignal = source.sourceSignals(:, chirpIdx);
+            % Apply the measured talker VDP.
+            emittedSignal = conv(sourceSignal, ir, 'full');
     
-                % Apply the measured talker VDP.
-                emittedSignal = conv(sourceSignal, ir, 'full');
-        
-                % Receive signal by HRTF
-                receivedLeft = conv(emittedSignal, hrirLeft, 'full');
-                receivedRight = conv(emittedSignal, hrirRight, 'full');
-        
-                signals(:, 1, sampleIdx) = ...
-                    cast(receivedLeft, cfg.signalDataType);
-                signals(:, 2, sampleIdx) = ...
-                    cast(receivedRight, cfg.signalDataType);
+            % Receive signal by HRTF
+            receivedLeft = conv(emittedSignal, hrirLeft, 'full');
+            receivedRight = conv(emittedSignal, hrirRight, 'full');
     
-                % Regression labels
-                orientationDeg(sampleIdx) = single(talkerAngleDegs(angleIdx));
-                orientationRad(sampleIdx) = single(deg2rad(talkerAngleDegs(angleIdx)));
-    
-                % Classification labels
-                bin = floor((angleIdx - 1) * cfg.numClasses / talkerNumAngles);
-                bin = min(max(bin, 0), cfg.numClasses - 1);
-    
-                classIndex(sampleIdx) = uint16(bin);
-                classCenterDeg(sampleIdx) = ...
-                    single((bin + 0.5) * 360 / cfg.numClasses);
-    
-                % Metadata
-                talkerNames(sampleIdx) = talkerName;
-                talkerOrigins(sampleIdx) = talkerOrigin;
-                talkerDistances(sampleIdx) = talkerDistance;
-                % we can also do fs and numAngles
-    
-                % extra
-                chirpLabels(sampleIdx) = uint16(chirpIdx); % we are not storing the specific chirps anyways...
-                measurementLabels(sampleIdx) = uint16(measurementIdx);
-            end
+            signals(:, 1, sampleIdx) = ...
+                cast(receivedLeft, cfg.signalDataType);
+            signals(:, 2, sampleIdx) = ...
+                cast(receivedRight, cfg.signalDataType);
+
+            % Regression labels
+            orientationDeg(sampleIdx) = single(talkerAngleDegs(angleIdx));
+            orientationRad(sampleIdx) = single(deg2rad(talkerAngleDegs(angleIdx)));
+
+            % Classification labels
+            bin = floor((angleIdx - 1) * cfg.numClasses / talkerNumAngles);
+            bin = min(max(bin, 0), cfg.numClasses - 1);
+
+            classIndex(sampleIdx) = uint16(bin);
+            classCenterDeg(sampleIdx) = ...
+                single((bin + 0.5) * 360 / cfg.numClasses);
+
+            % Metadata
+            talkerNames(sampleIdx) = talkerName;
+            talkerOrigins(sampleIdx) = talkerOrigin;
+            talkerDistances(sampleIdx) = talkerDistance;
+            % we can also do fs and numAngles
+
+            % extra
+            chirpLabels(sampleIdx) = uint16(chirpIdx); % we are not storing the specific chirps anyways...
+            measurementLabels(sampleIdx) = uint16(measurementIdx);
         end
     end
 end
