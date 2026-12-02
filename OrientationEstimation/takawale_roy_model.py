@@ -162,10 +162,15 @@ def run_epoch(
 
     model.train() if train else model.eval()
 
+    running_listener_loss = 0.0
+    running_talker_loss = 0.0
     total_loss = 0.0
     num_samples = 0
 
+    test_idx = 0
+
     for features, targets in dataloader:
+        test_idx += 1
         features = features.to(device, non_blocking=True)
         targets = targets.to(device, non_blocking=True)
 
@@ -185,6 +190,23 @@ def run_epoch(
             predictions = model(features)
 
             loss = criterion(predictions, targets)
+            
+            # Calculate individual losses
+            listener_predictions = predictions[:, :2]
+            listener_targets = targets[:, :2]
+
+            talker_predictions = predictions[:, 2:]
+            talker_targets = targets[:, 2:]
+
+            listener_loss = criterion(listener_predictions, listener_targets)
+            talker_loss = criterion(talker_predictions, talker_targets)
+
+            if test_idx < 3:
+                print(f'Targets:\n\t{targets}')
+                print(f'Predictions:\n\t{predictions}')
+                print(f'Combined loss:\n\t{loss}')
+                print(f'Listener loss:\n\t{listener_loss}')
+                print(f'Talker loss:\n\t{talker_loss}')
 
             if train:
                 loss.backward()
@@ -192,8 +214,15 @@ def run_epoch(
 
         batch_size = features.size(0)
 
+        running_listener_loss += listener_loss.item() * batch_size
+        running_talker_loss += talker_loss.item() * batch_size
         total_loss += loss.item() * batch_size
         num_samples += batch_size
+
+        epoch_listener_loss = running_listener_loss / num_samples
+        epoch_talker_loss = running_talker_loss / num_samples
+        print(f'{epoch_listener_loss=}')
+        print(f'{epoch_talker_loss=}')
 
     return total_loss / num_samples
 
@@ -393,26 +422,33 @@ print('Loaded Best Model!')
     feature_std
 )
 
-
-''' error for both the listener and the talker
 print("\nTest results")
+print('Listener')
 print(
     f"Mean absolute angular error: "
-    f"{abs_error.mean():.2f} deg"
-)
-print(
-    f"Mean signed error: "
-    f"{error.mean():.2f} deg"
+    f"{listener_abs_error.mean():.2f} deg"
 )
 print(
     f"Median angular error: "
-    f"{np.median(abs_error):.2f} deg"
+    f"{np.median(listener_abs_error):.2f} deg"
 )
 print(
     f"90th percentile error: "
-    f"{np.percentile(abs_error, 90):.2f} deg"
+    f"{np.percentile(listener_abs_error, 90):.2f} deg"
 )
-'''
+print('Talker')
+print(
+    f"Mean absolute angular error: "
+    f"{talker_abs_error.mean():.2f} deg"
+)
+print(
+    f"Median angular error: "
+    f"{np.median(talker_abs_error):.2f} deg"
+)
+print(
+    f"90th percentile error: "
+    f"{np.percentile(talker_abs_error, 90):.2f} deg"
+)
 
 # --------------------------------------------------
 # Plots
