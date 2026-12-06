@@ -11,6 +11,8 @@
 
 clear; clc; close all;
 
+% TODO: make sure that 0 degrees is positive x
+
 %% 1. Room configuration (based on aau listening room)
 
 room.width = 4.14;

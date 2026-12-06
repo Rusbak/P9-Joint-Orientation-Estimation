@@ -8,7 +8,7 @@ close all;
 
 %% Select SOFA file
 % DiffFieldIRs_SOFA, FreeFieldIRs_SOFA, HpIRs_SOFA, HRIRs_SOFA
-pathname = 'D:\Python Projects\P9Datasets\OlHeaDHRTF_database\HRIRs_SOFA';
+pathname = 'D:\Python Projects\P9Datasets\HRTF_OlHeaD_database\HRIRs_SOFA';
 filename = 'VP_N6-ED.SOFA';
 
 sofaFilePath = fullfile(pathname, filename);
